@@ -343,8 +343,8 @@ DEVICE_STATUS_CODES_BY_MODEL = {
         ("0x50", True),   # Operation status: 1-standby 2-running 3/4-reserved 5-finished
         ("0x55", True),   # Cycle message (LX128B 14-cycle table)
         ("0x54", True),   # Engineering stage enum (1=prewash..11=postpone_drying; -1683.3 idle)
-        ("0x41", True),   # Washing remaining time (0-1440 min; 15555 = idle sentinel)
-        ("0x4F", True),   # nanoe remaining time (0-1440 min; 15555 = idle sentinel)
+        ("0x41", True),   # Total remaining time (0-1440 min; 15555 = idle sentinel)
+        ("0x4F", True),   # Current stage remaining time (0-1440 min; 15555 = idle sentinel)
         ("0x58", True),   # Reservation finish remaining time (minutes)
         ("0x19", True),   # Panel error code ("0000" = normal)
         ("0x74", True),   # Remote operation permission (0=not granted, 1=granted)
@@ -528,14 +528,16 @@ WASHING_MACHINE_JP_AVAILABLE_CYCLES = {
     23: "warm_tub_clean",
 }
 
-# Engineering stage enum (register 0x54) verified against NA-LX128B CommandList.
+# Engineering stage enum (register 0x54) verified live on NA-LX128B (2026-12-16).
+# The cloud CommandList labels 6 as "冷風乾燥" (inherited from top-load models),
+# but on NA-LX128B it is the heat-pump drying stage.
 WASHING_MACHINE_JP_AVAILABLE_STAGES = {
     1: "prewash",
     2: "soak",
     3: "washing",
     4: "rinsing",
     5: "spinning",
-    6: "cool_air_dry",
+    6: "drying",
     9: "cooling",
     11: "postpone_drying",
 }

@@ -280,8 +280,8 @@
           "more": "較多"
         }
       },
-      "washing_machine_nanoe_remaining_time": {
-        "name": "nanoe 殘時間"
+      "washing_machine_stage_remaining_time": {
+        "name": "目前階段剩餘時間"
       },
       "washing_machine_jp_cycle_message": {
         "name": "行程別訊息",
@@ -318,7 +318,7 @@
           "washing": "洗衣",
           "rinsing": "洗清",
           "spinning": "脫水",
-          "cool_air_dry": "冷風乾燥",
+          "drying": "烘乾",
           "cooling": "冷卻",
           "postpone_drying": "延後晾衣"
         }

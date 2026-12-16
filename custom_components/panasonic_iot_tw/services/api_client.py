@@ -340,6 +340,15 @@ class ApiClient:
                 f"Device '{device_name}' is powered off or unreachable (API message: {state_msg})"
             )
 
+        # Other JP bridge HTTP status codes (e.g. 504:DeviceJPInfo:aStatusCode
+        # observed overnight during a JP gateway timeout) are transient offline
+        # errors, not authentication failures.
+        if state_msg.endswith(EXCEPTION_MESSAGES["DEVICE_JP_STATUS_SUFFIX"]):
+            device_name = self._get_device_name_from_auth(headers.get("auth"))
+            raise PanasonicDeviceOffline(
+                f"Device '{device_name}' JP bridge timeout/error (API message: {state_msg})"
+            )
+
         # Unsupported registers on JP-bridged appliances return
         # ":DeviceJPInfo:GetCmdTransResult(1b)failed(ExpectationFailed)".
         # Raise PanasonicAPIError rather than PanasonicLoginFailed so chunked
