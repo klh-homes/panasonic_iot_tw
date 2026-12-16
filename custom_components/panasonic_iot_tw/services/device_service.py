@@ -4,9 +4,12 @@ from typing import Dict, List, Any
 
 from .api_client import ApiClient
 from .token_manager import TokenManager
-from ..api_constants import API_ENDPOINTS
+from ..api_constants import API_ENDPOINTS, COMMANDS_PER_REQUEST
 from ..base import ErrorHandler
 from ..exceptions import (
+    PanasonicAPIError,
+    PanasonicDeviceOffline,
+    PanasonicDevicePoweredOff,
     PanasonicLoginFailed,
     PanasonicTokenExpired,
     PanasonicRefreshTokenNotFound,
@@ -73,64 +76,95 @@ class DeviceService:
             raise
     
     async def get_device_status(
-        self, 
-        device: Dict[str, Any], 
-        status_codes: List[str]
+        self,
+        device: Dict[str, Any],
+        status_codes: List[str],
+        chunk_size: int = COMMANDS_PER_REQUEST,
     ) -> Dict[str, Any]:
         """
-        Get device status
-        
+        Get device status in bounded DeviceGetInfo batches.
+
         Args:
             device: Device information dictionary
             status_codes: Status code list
-            
+            chunk_size: Maximum command types per DeviceGetInfo request
+
         Returns:
             Device status dictionary
+
+        Raises:
+            PanasonicDevicePoweredOff: Propagated when a JP-bridged appliance
+                answers 503:DeviceJPInfo:aStatusCode and no chunks succeeded, so
+                callers can distinguish powered-off from a cloud outage.
         """
         device_id = device.get("Auth", "")
         device_name = device.get("NickName", "unknown device")
 
+        if chunk_size < 1:
+            chunk_size = len(status_codes) or 1
+
         try:
             # Ensure authenticated
             await self._token_manager.ensure_authenticated()
-            
+
             # Get device authentication headers
             headers = self._token_manager.get_device_auth_headers(
                 device_id=device_id,
                 gwid=device.get("GWID")
             )
-            
-            # Prepare request data (according to original API format)
-            commands = {"CommandTypes": [], "DeviceID": 1}
-            for status_code in status_codes:
-                commands["CommandTypes"].append({"CommandType": status_code})
-            data = [commands]
-            
-            # Send request
-            response = await self._api_client.request(
-                method="POST",
-                endpoint=API_ENDPOINTS["get_device_info"],
-                headers=headers,
-                data=data
-            )
-            
-            # Process response (according to original API response format)
-            status_dict = {}
+        except Exception as e:
+            ErrorHandler.handle_api_error(e, "get device status", device_name)
+            return {}
+
+        status_dict: Dict[str, Any] = {}
+        chunks = [
+            status_codes[idx : idx + chunk_size]
+            for idx in range(0, len(status_codes), chunk_size)
+        ]
+
+        for chunk in chunks:
+            commands = {
+                "CommandTypes": [{"CommandType": code} for code in chunk],
+                "DeviceID": 1,
+            }
+            try:
+                response = await self._api_client.request(
+                    method="POST",
+                    endpoint=API_ENDPOINTS["get_device_info"],
+                    headers=headers,
+                    data=[commands],
+                )
+            except PanasonicDevicePoweredOff:
+                if not status_dict:
+                    raise
+                break
+            except PanasonicAPIError as e:
+                # A single rejected register chunk (e.g. JP GetCmdTransResult)
+                # must not discard valid chunks from the same appliance.
+                _LOGGER.warning(
+                    "Skipping failed status chunk %s for %s: %s",
+                    chunk,
+                    device_name,
+                    e,
+                )
+                continue
+            except PanasonicDeviceOffline as e:
+                ErrorHandler.handle_api_error(e, "get device status", device_name)
+                break
+            except Exception as e:
+                ErrorHandler.handle_api_error(e, "get device status", device_name)
+                break
+
             devices = response.get("devices", [])
             if devices:
-                device = devices[0]
-                for info in device.get("Info", []):
+                dev = devices[0]
+                for info in dev.get("Info", []):
                     command_type = info.get("CommandType")
                     status = info.get("status")
                     if command_type and status is not None:
                         status_dict[command_type] = status
 
-            return status_dict
-            
-        except Exception as e:
-            # ErrorHandler logs all errors centrally
-            ErrorHandler.handle_api_error(e, "get device status", device_name)
-            return {}
+        return status_dict
     
     async def send_command(
         self, 

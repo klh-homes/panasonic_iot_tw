@@ -99,6 +99,7 @@ EXCEPTION_MESSAGES = {
     "DEVICE_NOT_RESPONDING": "deviceNoResponse",
     "DEVICE_JP_INFO": "503:DeviceJPInfo:aStatusCode",
     "DEVICE_JP_FAILED": ":DeviceJPInfo:GetCommandTransResult failed",
+    "DEVICE_JP_CMD_TRANS_PREFIX": ":DeviceJPInfo:GetCmdTransResult",
     "TOKEN_EXPIRED": "Unable to get related data based on your CPToken and auth",
     "INVALID_REFRESH_TOKEN": "Invalid RefreshToken",
     "CPTOKEN_EXPIRED": "This CPToken has expired",

@@ -8,6 +8,11 @@ class PanasonicDeviceOffline(PanasonicBaseException):
     """Raised when the appliance is offline."""
     pass
 
+
+class PanasonicDevicePoweredOff(PanasonicDeviceOffline):
+    """Raised when a JP-bridged appliance reports 503:DeviceJPInfo:aStatusCode (powered off)."""
+    pass
+
 class PanasonicExceedRateLimit(PanasonicBaseException):
     """Raised when the API call rate limit is exceeded."""
     pass
