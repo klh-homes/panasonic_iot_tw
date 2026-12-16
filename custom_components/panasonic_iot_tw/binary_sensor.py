@@ -88,6 +88,11 @@ class PanasonicBinarySensor(PanasonicEntity, BinarySensorEntity):
     @property
     def available(self) -> bool:
         """Return if entity is available."""
+        if self._current_device.get("powered_off", False):
+            return (
+                self.coordinator.last_update_success
+                and self._current_device.get("available", False)
+            )
         return self._available_with_command(self._command_type)
 
     def _get_raw_value(self, command_type: str) -> Any:

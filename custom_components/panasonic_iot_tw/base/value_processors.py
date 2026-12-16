@@ -324,9 +324,68 @@ STATUS_FLAG_BIT_WIDTH = 16
 # between ordinary readings of 30, so it is a "no data" marker, not a reading.
 NO_DATA_REGISTER_VALUE = 65535
 
+# DeviceJPInfo (JP-bridged appliances such as NA-LX128B) returns "-1683.3" for
+# registers with no current value, and "15555" (255 * 60 + 255, i.e. 0xFF hours
+# and 0xFF minutes) for remaining-time registers (0x41, 0x4F) while idle.
+JP_NO_DATA_VALUE = -1683.3
+JP_TIME_NO_DATA_VALUE = 15555
+JP_MAX_REMAINING_MINUTES = 1440
+
+
+def is_jp_no_data(value: Any) -> bool:
+    """Return True if ``value`` is the DeviceJPInfo no-data sentinel (-1683.3)."""
+    try:
+        return abs(float(value) - JP_NO_DATA_VALUE) < 1e-6
+    except (ValueError, TypeError):
+        return False
+
+
+def jp_safe_int(value: Any) -> int:
+    """Convert a JP-bridged integer register, rejecting no-data sentinels."""
+    if is_jp_no_data(value):
+        raise ValueError("register returned the JP no-data marker")
+    parsed = int(value)
+    if parsed == NO_DATA_REGISTER_VALUE:
+        raise ValueError("register returned the no-data marker")
+    return parsed
+
+
+def jp_remaining_minutes(value: Any) -> Optional[int]:
+    """Parse a JP-bridged remaining-time register in minutes (0..1440).
+
+    Returns None for the idle sentinel ``15555`` (0xFF hours + 0xFF minutes),
+    ``-1683.3``, ``65535``, or out-of-range values.
+    """
+    if is_jp_no_data(value):
+        return None
+    minutes = int(value)
+    if (
+        minutes == JP_TIME_NO_DATA_VALUE
+        or minutes == NO_DATA_REGISTER_VALUE
+        or minutes < 0
+        or minutes > JP_MAX_REMAINING_MINUTES
+    ):
+        return None
+    return minutes
+
+
+def create_jp_time_formatter(unit: str = "minutes") -> Callable[[Any], Optional[Dict[str, str]]]:
+    """Format a JP-bridged remaining-time register, omitting sentinel values."""
+    base_formatter = create_time_formatter(unit)
+
+    def formatter(value: Any) -> Optional[Dict[str, str]]:
+        minutes = jp_remaining_minutes(value)
+        if minutes is None:
+            return None
+        return base_formatter(minutes)
+
+    return formatter
+
 
 def raw_register_word(value: Any) -> int:
-    """Return a raw register word, rejecting the cloud's no-data marker."""
+    """Return a raw register word, rejecting the cloud's no-data markers."""
+    if is_jp_no_data(value):
+        raise ValueError("register returned the JP no-data marker")
     word = int(value)
     if word == NO_DATA_REGISTER_VALUE:
         raise ValueError("register returned the no-data marker")

@@ -4,8 +4,8 @@ from typing import List, Optional
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.helpers.entity import EntityCategory
-from homeassistant.components.sensor import SensorDeviceClass
-from homeassistant.const import UnitOfTime
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from homeassistant.const import UnitOfTime, UnitOfVolume
 
 from ..base import BaseDevice, value_processors
 from ..const import (
@@ -13,6 +13,11 @@ from ..const import (
     WASHING_MACHINE_AVAILABLE_STATUS,
     WASHING_MACHINE_AVAILABLE_CYCLES,
     WASHING_MACHINE_AVAILABLE_PHASES,
+    WASHING_MACHINE_JP_AVAILABLE_CYCLES,
+    WASHING_MACHINE_JP_AVAILABLE_MODES,
+    WASHING_MACHINE_JP_AVAILABLE_STAGES,
+    WASHING_MACHINE_JP_AVAILABLE_STATUS,
+    WASHING_MACHINE_JP_MODEL_TYPES,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,6 +51,7 @@ class WashingMachineDevice(BaseDevice):
     # byte has not been observed low yet.
     DISPENSER_COMMAND = "0x71"                # Dispenser flags                      BinarySensor
     DETERGENT_LOW_BIT = 0x0100
+    DETERGENT2_LOW_BIT = 0x1000               # Third dispenser tank (LX128B)
     SOFTENER_LOW_BIT = 0x0001
 
     # Dispenser amounts. The two warnings above only mean something while the
@@ -54,14 +60,31 @@ class WashingMachineDevice(BaseDevice):
     # warning byte at 0 forever. Gating on this keeps the sensors from claiming
     # a tank is fine when the tank is simply not in use.
     DISPENSER_SETTING_COMMAND = "0x72"        # Dispenser amounts                    Sensor
-
+    OPERATION_MODE_COMMAND = "0x73"           # Operation mode (LX128B: wash/wash_dry)
     REMOTE_CONTROL_COMMAND = "0x74"           # Remote control allowed               BinarySensor
+
+    # JP-bridged washer (e.g. NA-LX128B) specific registers verified live
+    # against the appliance on 2026-12-16.
+    JP_WASHING_REMAINING_TIME_COMMAND = "0x41"
+    JP_NANOE_REMAINING_TIME_COMMAND = "0x4F"
+    JP_STAGE_COMMAND = "0x54"
+    JP_SCHEDULE_REMAINING_TIME_COMMAND = "0x58"
+    JP_DRYING_TIME_COMMAND = "0x49"
+    JP_DRYING_METHOD_COMMAND = "0x4C"
+    JP_DETERGENT_BASE_DOSE_COMMAND = "0x76"
+    JP_SOFTENER_BASE_DOSE_COMMAND = "0x77"
+    JP_DETERGENT2_BASE_DOSE_COMMAND = "0x78"
 
     # Operation status (0x50) values for which a remaining time is meaningful
     RUNNING_STATUS = 2
     REMAINING_TIME_STATUSES = {1, 2, 3, 4}     # standby / running / reserved
     RESERVED_STATUSES = {3, 4}                 # reservation pending
     FINISHED_STATUS = 5                        # programme complete
+
+    @property
+    def _is_jp_washer(self) -> bool:
+        """Return True if this washer uses the JP-bridged (DeviceJPInfo) register map."""
+        return self._device_data.get("model_type", "") in WASHING_MACHINE_JP_MODEL_TYPES
 
     @property
     def washing_remaining_time(self) -> Optional[int]:
@@ -90,6 +113,8 @@ class WashingMachineDevice(BaseDevice):
     
     def get_sensor_entities(self, coordinator) -> List:
         """Return sensor entities for washing machine."""
+        if self._is_jp_washer:
+            return self._get_jp_sensor_entities(coordinator)
         return [
             # Time sensors with formatting
             self._create_sensor(
@@ -231,6 +256,8 @@ class WashingMachineDevice(BaseDevice):
     
     def get_binary_sensor_entities(self, coordinator) -> List:
         """Return binary sensor entities for washing machine."""
+        if self._is_jp_washer:
+            return self._get_jp_binary_sensor_entities(coordinator)
         return [
             # Engineering info 0x34 marks the phases that have NOT finished
             # yet, so these report the phase being run right now instead of
@@ -331,5 +358,295 @@ class WashingMachineDevice(BaseDevice):
                 entity_category=EntityCategory.DIAGNOSTIC,
                 translation_key="washing_machine_remote_control_allowed"
             )
+        ]
+
+    def _get_jp_sensor_entities(self, coordinator) -> List:
+        """Return sensor entities for JP-bridged washers (e.g. NA-LX128B)."""
+        sensors = [
+            # Remaining time sensors (0x41 / 0x4F / 0x58). DeviceJPInfo reports
+            # 15555 (255h 255m) when idle and -1683.3 when unavailable.
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_WASHING_REMAINING_TIME_COMMAND,
+                name="洗衣殘時間",
+                sensor_key="washing_remaining_time",
+                device_class=SensorDeviceClass.DURATION,
+                unit=UnitOfTime.MINUTES,
+                value_processor=value_processors.jp_remaining_minutes,
+                extra_state_processor=value_processors.create_jp_time_formatter("minutes"),
+                gate_command=self.OPERATION_STATUS_COMMAND,
+                gate_allowed=self.REMAINING_TIME_STATUSES,
+                translation_key="washing_machine_washing_remaining_time"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_NANOE_REMAINING_TIME_COMMAND,
+                name="nanoe殘時間",
+                sensor_key="nanoe_remaining_time",
+                device_class=SensorDeviceClass.DURATION,
+                unit=UnitOfTime.MINUTES,
+                value_processor=value_processors.jp_remaining_minutes,
+                extra_state_processor=value_processors.create_jp_time_formatter("minutes"),
+                gate_command=self.OPERATION_STATUS_COMMAND,
+                gate_allowed=self.REMAINING_TIME_STATUSES,
+                translation_key="washing_machine_nanoe_remaining_time"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_SCHEDULE_REMAINING_TIME_COMMAND,
+                name="預約殘時間",
+                sensor_key="schedule_remaining_time",
+                device_class=SensorDeviceClass.DURATION,
+                unit=UnitOfTime.MINUTES,
+                value_processor=value_processors.jp_remaining_minutes,
+                extra_state_processor=value_processors.create_jp_time_formatter("minutes"),
+                gate_command=self.OPERATION_STATUS_COMMAND,
+                gate_allowed=self.RESERVED_STATUSES,
+                translation_key="washing_machine_schedule_remaining_time"
+            ),
+            # Operation status includes synthetic "off" when powered off
+            # (503:DeviceJPInfo:aStatusCode).
+            self._create_sensor(
+                coordinator,
+                command_type=self.OPERATION_STATUS_COMMAND,
+                name="運轉情報",
+                sensor_key="operation_status",
+                device_class=SensorDeviceClass.ENUM,
+                options=list(dict.fromkeys(WASHING_MACHINE_JP_AVAILABLE_STATUS.values())),
+                value_processor=value_processors.create_status_mapping_processor(
+                    WASHING_MACHINE_JP_AVAILABLE_STATUS
+                ),
+                translation_key="washing_machine_operation_status"
+            ),
+            # JP 14-cycle table verified against NA-LX128B CommandList.
+            self._create_sensor(
+                coordinator,
+                command_type=self.CYCLE_MESSAGE_COMMAND,
+                name="行程別訊息",
+                sensor_key="cycle_message",
+                device_class=SensorDeviceClass.ENUM,
+                options=list(dict.fromkeys(WASHING_MACHINE_JP_AVAILABLE_CYCLES.values())),
+                value_processor=value_processors.create_status_mapping_processor(
+                    WASHING_MACHINE_JP_AVAILABLE_CYCLES
+                ),
+                translation_key="washing_machine_jp_cycle_message"
+            ),
+            # Operation mode (0x73): wash / dry / wash_dry.
+            self._create_sensor(
+                coordinator,
+                command_type=self.OPERATION_MODE_COMMAND,
+                name="運轉模式",
+                sensor_key="operation_mode",
+                device_class=SensorDeviceClass.ENUM,
+                options=list(dict.fromkeys(WASHING_MACHINE_JP_AVAILABLE_MODES.values())),
+                value_processor=value_processors.create_status_mapping_processor(
+                    WASHING_MACHINE_JP_AVAILABLE_MODES
+                ),
+                translation_key="washing_machine_operation_mode"
+            ),
+            # Engineering stage enum (0x54). Returns -1683.3 while idle.
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_STAGE_COMMAND,
+                name="目前階段",
+                sensor_key="current_stage",
+                device_class=SensorDeviceClass.ENUM,
+                options=list(dict.fromkeys(WASHING_MACHINE_JP_AVAILABLE_STAGES.values())),
+                value_processor=value_processors.create_status_mapping_processor(
+                    WASHING_MACHINE_JP_AVAILABLE_STAGES
+                ),
+                gate_command=self.OPERATION_STATUS_COMMAND,
+                gate_allowed=(self.RUNNING_STATUS,),
+                translation_key="washing_machine_jp_current_stage"
+            ),
+            # Auto-dispenser levels (0x72).
+            self._create_sensor(
+                coordinator,
+                command_type=self.DISPENSER_SETTING_COMMAND,
+                name="洗劑投入量",
+                sensor_key="detergent_amount",
+                device_class=SensorDeviceClass.ENUM,
+                options=list(DISPENSER_AMOUNT_LEVELS.values()),
+                value_processor=value_processors.create_level_processor(
+                    value_processors.dispenser_detergent_level, DISPENSER_AMOUNT_LEVELS
+                ),
+                translation_key="washing_machine_detergent_amount"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.DISPENSER_SETTING_COMMAND,
+                name="柔軟劑投入量",
+                sensor_key="softener_amount",
+                device_class=SensorDeviceClass.ENUM,
+                options=list(DISPENSER_AMOUNT_LEVELS.values()),
+                value_processor=value_processors.create_level_processor(
+                    value_processors.dispenser_softener_level, DISPENSER_AMOUNT_LEVELS
+                ),
+                translation_key="washing_machine_softener_amount"
+            ),
+            # Base dispenser dose settings per 30L (0x76/0x77/0x78 in mL).
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_DETERGENT_BASE_DOSE_COMMAND,
+                name="洗劑1基準量",
+                sensor_key="detergent_base_dose",
+                unit=UnitOfVolume.MILLILITERS,
+                value_processor=value_processors.jp_safe_int,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_detergent_base_dose"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_SOFTENER_BASE_DOSE_COMMAND,
+                name="柔軟劑基準量",
+                sensor_key="softener_base_dose",
+                unit=UnitOfVolume.MILLILITERS,
+                value_processor=value_processors.jp_safe_int,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_softener_base_dose"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_DETERGENT2_BASE_DOSE_COMMAND,
+                name="洗劑2基準量",
+                sensor_key="detergent2_base_dose",
+                unit=UnitOfVolume.MILLILITERS,
+                value_processor=value_processors.jp_safe_int,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_detergent2_base_dose"
+            ),
+            # Panel error code (0x19; "0000" when normal).
+            self._create_sensor(
+                coordinator,
+                command_type=self.ERROR_CODE_COMMAND,
+                name="錯誤代碼",
+                sensor_key="error_code",
+                value_processor=value_processors.process_error_code,
+                extra_state_processor=value_processors.process_error_code_attributes,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_error_code"
+            ),
+            # Monthly wash count from UserGetInfo (Other -> WM_WashTime_Total).
+            self._create_sensor(
+                coordinator,
+                command_type="special_wash_count",
+                name="當月洗衣次數",
+                sensor_key="monthly_wash_count",
+                state_class=SensorStateClass.TOTAL_INCREASING,
+                data_source="wash_count",
+                translation_key="washing_machine_monthly_wash_count"
+            ),
+            # Diagnostic raw registers to observe live cycle transitions.
+            self._create_sensor(
+                coordinator,
+                command_type="0x01",
+                name="暫存器 0x01",
+                sensor_key="register_01",
+                value_processor=value_processors.raw_register_word,
+                extra_state_processor=value_processors.process_status_flag_bits,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_register_01"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type="0x20",
+                name="暫存器 0x20",
+                sensor_key="register_20",
+                value_processor=value_processors.raw_register_word,
+                extra_state_processor=value_processors.process_status_flag_bits,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_register_20"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_DRYING_TIME_COMMAND,
+                name="暫存器 0x49",
+                sensor_key="register_49",
+                value_processor=value_processors.raw_register_word,
+                extra_state_processor=value_processors.process_status_flag_bits,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_register_49"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.JP_DRYING_METHOD_COMMAND,
+                name="暫存器 0x4C",
+                sensor_key="register_4c",
+                value_processor=value_processors.raw_register_word,
+                extra_state_processor=value_processors.process_status_flag_bits,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_register_4c"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.DISPENSER_SETTING_COMMAND,
+                name="暫存器 0x72",
+                sensor_key="register_72",
+                value_processor=value_processors.raw_register_word,
+                extra_state_processor=value_processors.process_status_flag_bits,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_register_72"
+            ),
+            self._create_sensor(
+                coordinator,
+                command_type=self.OPERATION_MODE_COMMAND,
+                name="暫存器 0x73",
+                sensor_key="register_73",
+                value_processor=value_processors.raw_register_word,
+                extra_state_processor=value_processors.process_status_flag_bits,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_register_73"
+            ),
+        ]
+        return sensors
+
+    def _get_jp_binary_sensor_entities(self, coordinator) -> List:
+        """Return binary sensor entities for JP-bridged washers (e.g. NA-LX128B)."""
+        return [
+            # Three auto-dispenser tank low flags on 0x71:
+            # 0x0100 = detergent 1, 0x1000 = detergent 2, 0x0001 = softener.
+            # Verified on NA-LX128B (2026-12-16): 0x71=4097 (0x1001) when tank 1
+            # had detergent and both tank 2 and softener tank were empty.
+            self._create_binary_sensor(
+                coordinator,
+                command_type=self.DISPENSER_COMMAND,
+                name="洗衣劑不足",
+                sensor_key="detergent_low",
+                device_class=BinarySensorDeviceClass.PROBLEM,
+                bit_mask=self.DETERGENT_LOW_BIT,
+                gate_command=self.DISPENSER_SETTING_COMMAND,
+                gate_when=value_processors.dispenser_has_detergent,
+                translation_key="washing_machine_detergent_low"
+            ),
+            self._create_binary_sensor(
+                coordinator,
+                command_type=self.DISPENSER_COMMAND,
+                name="洗衣劑2不足",
+                sensor_key="detergent2_low",
+                device_class=BinarySensorDeviceClass.PROBLEM,
+                bit_mask=self.DETERGENT2_LOW_BIT,
+                translation_key="washing_machine_detergent2_low"
+            ),
+            self._create_binary_sensor(
+                coordinator,
+                command_type=self.DISPENSER_COMMAND,
+                name="柔軟劑不足",
+                sensor_key="softener_low",
+                device_class=BinarySensorDeviceClass.PROBLEM,
+                bit_mask=self.SOFTENER_LOW_BIT,
+                gate_command=self.DISPENSER_SETTING_COMMAND,
+                gate_when=value_processors.dispenser_has_softener,
+                translation_key="washing_machine_softener_low"
+            ),
+            # Remote control allowance (0x74: 0 -> 1 confirmed when panel button pressed).
+            self._create_binary_sensor(
+                coordinator,
+                command_type=self.REMOTE_CONTROL_COMMAND,
+                name="遠端控制允許",
+                sensor_key="remote_control_allowed",
+                value_processor=value_processors.process_remote_control,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                translation_key="washing_machine_remote_control_allowed"
+            ),
         ]
     

@@ -178,6 +178,7 @@
       "washing_machine_operation_status": {
         "name": "Operation Status",
         "state": {
+          "off": "Off",
           "not_displayed": "Not Displayed",
           "standby": "Standby",
           "running": "Running",
@@ -278,6 +279,73 @@
           "normal": "Normal",
           "more": "More"
         }
+      },
+      "washing_machine_nanoe_remaining_time": {
+        "name": "nanoe Remaining Time"
+      },
+      "washing_machine_jp_cycle_message": {
+        "name": "Cycle Message",
+        "state": {
+          "standard": "Standard",
+          "heavy": "Heavy",
+          "delicate": "Delicate",
+          "soak": "Soak",
+          "quick_wash": "Quick Wash",
+          "tub_clean": "Tub Clean",
+          "large_items": "Large Items",
+          "night": "Night",
+          "warm_standard": "Warm Standard",
+          "warm_heavy": "Warm Heavy",
+          "warm_deodorize": "Warm Deodorize",
+          "high_temp_antibacterial": "High-temp Antibacterial",
+          "warm_soak": "Warm Soak",
+          "warm_tub_clean": "Warm Tub Clean"
+        }
+      },
+      "washing_machine_operation_mode": {
+        "name": "Operation Mode",
+        "state": {
+          "wash": "Wash",
+          "dry": "Dry",
+          "wash_dry": "Wash & Dry"
+        }
+      },
+      "washing_machine_jp_current_stage": {
+        "name": "Current Stage",
+        "state": {
+          "prewash": "Prewash",
+          "soak": "Soak",
+          "washing": "Washing",
+          "rinsing": "Rinsing",
+          "spinning": "Spinning",
+          "cool_air_dry": "Cool Air Dry",
+          "cooling": "Cooling",
+          "postpone_drying": "Postpone Drying"
+        }
+      },
+      "washing_machine_detergent_base_dose": {
+        "name": "Detergent 1 Base Dose"
+      },
+      "washing_machine_softener_base_dose": {
+        "name": "Softener Base Dose"
+      },
+      "washing_machine_detergent2_base_dose": {
+        "name": "Detergent 2 Base Dose"
+      },
+      "washing_machine_monthly_wash_count": {
+        "name": "Monthly Wash Count"
+      },
+      "washing_machine_register_01": {
+        "name": "Register 0x01"
+      },
+      "washing_machine_register_20": {
+        "name": "Register 0x20"
+      },
+      "washing_machine_register_49": {
+        "name": "Register 0x49"
+      },
+      "washing_machine_register_4c": {
+        "name": "Register 0x4C"
       }
     },
     "binary_sensor": {
@@ -344,6 +412,13 @@
       },
       "washing_machine_softener_low": {
         "name": "Softener",
+        "state": {
+          "on": "Low",
+          "off": "No warning"
+        }
+      },
+      "washing_machine_detergent2_low": {
+        "name": "Detergent 2",
         "state": {
           "on": "Low",
           "off": "No warning"
