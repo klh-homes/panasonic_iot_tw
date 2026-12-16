@@ -7,7 +7,7 @@ from datetime import datetime
 from .api_client import ApiClient
 from .token_manager import TokenManager
 from ..api_constants import API_ENDPOINTS
-from ..const import DEVICE_TYPE_REFRIGERATOR
+from ..const import DEVICE_TYPE_REFRIGERATOR, DEVICE_TYPE_WASHING_MACHINE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,8 +33,11 @@ class ReportService:
     - English comments throughout
     """
     
-    # Device type support mapping - only refrigerators support these features
+    # Device types that support Power / CO2 reports
     SUPPORTED_DEVICE_TYPES = {DEVICE_TYPE_REFRIGERATOR}
+
+    # Device types that support the "Other" report (fridge door opens + washer monthly wash count)
+    OTHER_REPORT_DEVICE_TYPES = {DEVICE_TYPE_REFRIGERATOR, DEVICE_TYPE_WASHING_MACHINE}
     
     # Cache duration in seconds (24 hours)
     CACHE_DURATION = 86400
@@ -184,9 +187,16 @@ class ReportService:
             return None
     
     def _has_supported_devices(self, device_list: List[Dict[str, Any]]) -> bool:
-        """Check if any devices in the list support special sensor features."""
+        """Check if any devices in the list support Power/CO2 report sensors."""
         return any(
-            device.get("device_type") in self.SUPPORTED_DEVICE_TYPES 
+            device.get("device_type") in self.SUPPORTED_DEVICE_TYPES
+            for device in device_list
+        )
+
+    def _has_other_report_devices(self, device_list: List[Dict[str, Any]]) -> bool:
+        """Check if any devices in the list support the 'Other' report."""
+        return any(
+            device.get("device_type") in self.OTHER_REPORT_DEVICE_TYPES
             for device in device_list
         )
     
@@ -320,8 +330,8 @@ class ReportService:
             Dictionary mapping device GWID to door data
         """
         # Check if we have supported devices
-        if not self._has_supported_devices(device_list):
-            _LOGGER.debug("No devices support door data, skipping request")
+        if not self._has_other_report_devices(device_list):
+            _LOGGER.debug("No devices support 'Other' report data, skipping request")
             return {}
         
         # Check cache
@@ -329,13 +339,13 @@ class ReportService:
             return self._door_cache
         
         # Fetch fresh data
-        report_data = await self._make_report_request("Other", "Door Open Count")
+        report_data = await self._make_report_request("Other", "Other Report")
 
         # Extract data for each supported device
         door_data = {}
         if report_data:
             for device in device_list:
-                if device.get("device_type") in self.SUPPORTED_DEVICE_TYPES:
+                if device.get("device_type") in self.OTHER_REPORT_DEVICE_TYPES:
                     device_gwid = device.get("gwid")
                     if device_gwid:
                         device_door = self._extract_device_data(report_data, device_gwid)
@@ -368,7 +378,10 @@ class ReportService:
             Dictionary with keys 'energy', 'co2', 'door' containing respective data
         """
         # Check if we have any supported devices
-        if not self._has_supported_devices(device_list):
+        if not (
+            self._has_supported_devices(device_list)
+            or self._has_other_report_devices(device_list)
+        ):
             _LOGGER.debug("No devices support special sensor data, skipping all requests")
             return {"energy": {}, "co2": {}, "door": {}}
         
@@ -412,6 +425,10 @@ class ReportService:
     
     def get_cached_door_data(self, device_gwid: str) -> Optional[Dict[str, Any]]:
         """Get cached door data for a specific device."""
+        return self._door_cache.get(device_gwid)
+
+    def get_cached_other_data(self, device_gwid: str) -> Optional[Dict[str, Any]]:
+        """Get cached 'Other' report data (fridge door count / washer wash count)."""
         return self._door_cache.get(device_gwid)
     
     def clear_cache(self):

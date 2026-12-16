@@ -95,8 +95,8 @@ class PanasonicSensor(PanasonicEntity, SensorEntity):
     def _get_raw_value(self, command_type: str = None) -> Any:
         """Get raw value from data source (override to support special data sources)."""
         try:
-            # Handle special data sources (energy, CO2, door)
-            if self._data_source in ["energy", "co2", "door"]:
+            # Handle special data sources (energy, CO2, door, wash_count)
+            if self._data_source in ["energy", "co2", "door", "wash_count"]:
                 return self._get_special_data_value()
 
             # Default: use parent's implementation
@@ -134,6 +134,11 @@ class PanasonicSensor(PanasonicEntity, SensorEntity):
                 data = smart_app.get_device_door_data(device_gwid)
                 if data:
                     return int(data.get("Ref_OpenDoor_Total", 0))
+
+            elif self._data_source == "wash_count":
+                data = smart_app.get_device_wash_count_data(device_gwid)
+                if data and "WM_WashTime_Total" in data:
+                    return int(data.get("WM_WashTime_Total", 0))
             
             return None
             
@@ -145,7 +150,7 @@ class PanasonicSensor(PanasonicEntity, SensorEntity):
     def available(self) -> bool:
         """Return True if entity is available."""
         # For special data sources, check if data is available
-        if self._data_source in ["energy", "co2", "door"]:
+        if self._data_source in ["energy", "co2", "door", "wash_count"]:
             raw_value = self._get_special_data_value()
             return raw_value is not None
         

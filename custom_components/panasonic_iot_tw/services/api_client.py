@@ -22,6 +22,7 @@ from ..exceptions import (
     PanasonicAPIError,
     PanasonicBaseException,
     PanasonicDeviceOffline,
+    PanasonicDevicePoweredOff,
     PanasonicLoginFailed,
     PanasonicTokenExpired,
     PanasonicExceedRateLimit,
@@ -331,11 +332,26 @@ class ApiClient:
         
         state_msg = resp_data.get("StateMsg", "")
         
+        # JP-bridged appliances (e.g. NA-LX128B) return 503:DeviceJPInfo:aStatusCode
+        # whenever powered off / not in remote standby.
+        if state_msg == EXCEPTION_MESSAGES["DEVICE_JP_INFO"]:
+            device_name = self._get_device_name_from_auth(headers.get("auth"))
+            raise PanasonicDevicePoweredOff(
+                f"Device '{device_name}' is powered off or unreachable (API message: {state_msg})"
+            )
+
+        # Unsupported registers on JP-bridged appliances return
+        # ":DeviceJPInfo:GetCmdTransResult(1b)failed(ExpectationFailed)".
+        # Raise PanasonicAPIError rather than PanasonicLoginFailed so chunked
+        # status reads can skip the bad chunk without counting towards reauth.
+        if state_msg.startswith(EXCEPTION_MESSAGES["DEVICE_JP_CMD_TRANS_PREFIX"]):
+            _LOGGER.warning("JP command translation failed: %s", state_msg)
+            raise PanasonicAPIError(f"JP command failed: {state_msg}")
+
         # Check device offline exceptions
         offline_exceptions = [
             EXCEPTION_MESSAGES["DEVICE_OFFLINE"],
             EXCEPTION_MESSAGES["DEVICE_NOT_RESPONDING"],
-            EXCEPTION_MESSAGES["DEVICE_JP_INFO"],
             EXCEPTION_MESSAGES["DEVICE_JP_FAILED"],
         ]
         

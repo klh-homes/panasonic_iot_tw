@@ -324,6 +324,43 @@ DEVICE_STATUS_CODES = {
     ],
 }
 
+# Washing machine model types that use Panasonic's JP-cloud bridge
+# (DeviceJPInfo). Their register map differs from Taiwan-manufactured models
+# (verified live on NA-LX128B on 2026-12-16): remaining time is at 0x41/0x4F,
+# stage is an enum at 0x54 instead of the 0x34 bitmask, 0x64/0x60/0x61/0x69
+# fail with HTTP 417 on DeviceJPInfo, and powering off returns
+# 503:DeviceJPInfo:aStatusCode.
+WASHING_MACHINE_JP_MODEL_TYPES = frozenset({"LX128B"})
+
+# Synthetic 0x50 status code used when a JP-bridged washer reports
+# 503:DeviceJPInfo:aStatusCode (powered off / not in remote standby).
+WASHING_MACHINE_OFF_STATUS = -1
+
+# Model-specific polling overrides keyed by (device_type, model_type).
+# Devices not listed here fall back to DEVICE_STATUS_CODES[device_type].
+DEVICE_STATUS_CODES_BY_MODEL = {
+    (DEVICE_TYPE_WASHING_MACHINE, "LX128B"): [
+        ("0x50", True),   # Operation status: 1-standby 2-running 3/4-reserved 5-finished
+        ("0x55", True),   # Cycle message (LX128B 14-cycle table)
+        ("0x54", True),   # Engineering stage enum (1=prewash..11=postpone_drying; -1683.3 idle)
+        ("0x41", True),   # Washing remaining time (0-1440 min; 15555 = idle sentinel)
+        ("0x4F", True),   # nanoe remaining time (0-1440 min; 15555 = idle sentinel)
+        ("0x58", True),   # Reservation finish remaining time (minutes)
+        ("0x19", True),   # Panel error code ("0000" = normal)
+        ("0x74", True),   # Remote operation permission (0=not granted, 1=granted)
+        ("0x71", True),   # Dispenser low flags: 0x0100=detergent1, 0x1000=detergent2, 0x0001=softener
+        ("0x72", True),   # Dispenser levels: high byte=detergent1, low nibble=softener
+        ("0x73", True),   # Operation mode (1=wash, 3=wash_dry; observed via WMGetWashingHistory)
+        ("0x76", True),   # Detergent 1 base dose per 30L (mL)
+        ("0x77", True),   # Softener base dose per 30L (mL)
+        ("0x78", True),   # Detergent 2 base dose per 30L (mL)
+        ("0x49", True),   # Drying time setting (diagnostic)
+        ("0x4C", True),   # Drying method setting (diagnostic)
+        ("0x01", True),   # Undecoded status register (observed=3; diagnostic)
+        ("0x20", True),   # Undecoded status register (observed=66; diagnostic)
+    ],
+}
+
 # ============================================================================
 # Climate Constants
 # ============================================================================
@@ -465,6 +502,50 @@ WASHING_MACHINE_AVAILABLE_STATUS = {
     4: "reserved",
     5: "finished",
     8: "error"
+}
+
+WASHING_MACHINE_JP_AVAILABLE_STATUS = {
+    WASHING_MACHINE_OFF_STATUS: "off",
+    **WASHING_MACHINE_AVAILABLE_STATUS,
+}
+
+# Verified against NA-LX128B CommandList (2026-12-16). Several IDs differ from
+# Taiwan-manufactured washers (e.g. 18 is warm_standard here vs custom there).
+WASHING_MACHINE_JP_AVAILABLE_CYCLES = {
+    0: "standard",
+    2: "heavy",
+    5: "delicate",
+    8: "soak",
+    10: "quick_wash",
+    11: "tub_clean",
+    13: "large_items",
+    16: "night",
+    18: "warm_standard",
+    19: "warm_heavy",
+    20: "warm_deodorize",
+    21: "high_temp_antibacterial",
+    22: "warm_soak",
+    23: "warm_tub_clean",
+}
+
+# Engineering stage enum (register 0x54) verified against NA-LX128B CommandList.
+WASHING_MACHINE_JP_AVAILABLE_STAGES = {
+    1: "prewash",
+    2: "soak",
+    3: "washing",
+    4: "rinsing",
+    5: "spinning",
+    6: "cool_air_dry",
+    9: "cooling",
+    11: "postpone_drying",
+}
+
+# Operation mode (register 0x73) observed on NA-LX128B standby (=1, wash) and
+# WMGetWashingHistory (CommandType 243 = 0x73 | 0x80: values 1 and 3).
+WASHING_MACHINE_JP_AVAILABLE_MODES = {
+    1: "wash",
+    2: "dry",
+    3: "wash_dry",
 }
 
 # Dispenser levels (register 0x72): the app's own picker offers these four.

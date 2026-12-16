@@ -75,6 +75,7 @@ class DataProcessor:
             "gwid": device.get("GWID"),
             "nickname": device.get("NickName", "unknown device"),
             "model": device.get("Model", "unknown model"),
+            "model_type": device.get("ModelType", ""),
             "device_type": device_type,
             "online": device.get("Online", False),
             "raw_data": device,  # Keep raw data for future use

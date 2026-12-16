@@ -10,8 +10,14 @@ from .device_service import DeviceService
 from .data_processor import DataProcessor
 from .report_service import ReportService
 from ..base.value_processors import mask_value
-from ..const import TRANSIENT_FAILURE_TOLERANCE
+from ..const import (
+    DEVICE_STATUS_CODES_BY_MODEL,
+    TRANSIENT_FAILURE_TOLERANCE,
+    WASHING_MACHINE_JP_MODEL_TYPES,
+    WASHING_MACHINE_OFF_STATUS,
+)
 from ..exceptions import (
+    PanasonicDevicePoweredOff,
     PanasonicExceedRateLimit,
     PanasonicLoginFailed,
     PanasonicTokenExpired,
@@ -84,24 +90,30 @@ class SmartApp:
             devices: List of device information
         """
         try:
-            # Filter devices that support special sensors
-            supported_devices = [
-                device for device in devices 
+            # Filter devices that support any special report (Power/CO2 or Other)
+            power_devices = [
+                device for device in devices
                 if device.get("device_type") in self._report_service.SUPPORTED_DEVICE_TYPES
             ]
-            
-            if not supported_devices:
+            other_devices = [
+                device for device in devices
+                if device.get("device_type") in self._report_service.OTHER_REPORT_DEVICE_TYPES
+            ]
+
+            if not power_devices and not other_devices:
                 _LOGGER.debug("No devices support special sensors")
                 return
-            
-            # Fetch all three types of special data concurrently
+
+            tasks = []
+            if power_devices:
+                tasks.append(self._report_service.get_energy_data(power_devices))
+                tasks.append(self._report_service.get_co2_data(power_devices))
+            if other_devices:
+                tasks.append(self._report_service.get_door_data(other_devices))
+
+            # Fetch supported special data concurrently
             try:
-                await asyncio.gather(
-                    self._report_service.get_energy_data(supported_devices),
-                    self._report_service.get_co2_data(supported_devices),
-                    self._report_service.get_door_data(supported_devices),
-                    return_exceptions=True
-                )
+                await asyncio.gather(*tasks, return_exceptions=True)
                 # Log cache status summary
                 cache_age = self._report_service.get_cache_age_hours()
                 if cache_age:
@@ -132,27 +144,33 @@ class SmartApp:
                 return False
             
             # Filter devices that support special sensors
-            supported_devices = [
-                device for device in devices 
+            power_devices = [
+                device for device in devices
                 if device.get("device_type") in self._report_service.SUPPORTED_DEVICE_TYPES
             ]
-            
-            if not supported_devices:
+            other_devices = [
+                device for device in devices
+                if device.get("device_type") in self._report_service.OTHER_REPORT_DEVICE_TYPES
+            ]
+
+            if not power_devices and not other_devices:
                 _LOGGER.info("No devices support special sensors")
                 return True
-            
+
             # Clear cache timestamps and failure backoff to force refresh
             self._report_service.reset_fetch_backoff()
-            
-            _LOGGER.info("Force fetching special data for %s devices", len(supported_devices))
-            
+
+            tasks = []
+            if power_devices:
+                tasks.append(self._report_service.get_energy_data(power_devices))
+                tasks.append(self._report_service.get_co2_data(power_devices))
+            if other_devices:
+                tasks.append(self._report_service.get_door_data(other_devices))
+
+            _LOGGER.info("Force fetching special data (%s requests)", len(tasks))
+
             # Fetch all special data
-            results = await asyncio.gather(
-                self._report_service.get_energy_data(supported_devices),
-                self._report_service.get_co2_data(supported_devices),
-                self._report_service.get_door_data(supported_devices),
-                return_exceptions=True
-            )
+            results = await asyncio.gather(*tasks, return_exceptions=True)
             
             # Check if any requests succeeded
             success_count = sum(1 for result in results if not isinstance(result, Exception))
@@ -267,7 +285,11 @@ class SmartApp:
         for index, device in enumerate(processed_devices):
             device_id = device.get("device_id") or f"device_{index}"
             device_type = device.get("device_type", 0)
-            status_codes_raw = status_codes_dict.get(device_type, [])
+            model_type = device.get("model_type", "")
+            status_codes_raw = DEVICE_STATUS_CODES_BY_MODEL.get(
+                (device_type, model_type),
+                status_codes_dict.get(device_type, []),
+            )
 
             # Extract enabled status codes from tuples
             if status_codes_raw and isinstance(status_codes_raw[0], tuple):
@@ -301,7 +323,36 @@ class SmartApp:
                     **device,
                     "status": processed_status.get("status", {}),
                     "available": processed_status.get("available", False),
+                    "powered_off": False,
                 }
+            except PanasonicDevicePoweredOff:
+                if model_type in WASHING_MACHINE_JP_MODEL_TYPES:
+                    # JP-bridged washers (e.g. NA-LX128B) return
+                    # 503:DeviceJPInfo:aStatusCode whenever powered off. Report
+                    # operation_status="off" while keeping entities available so
+                    # dashboards and automations distinguish powered-off from a
+                    # cloud outage.
+                    _LOGGER.debug(
+                        "JP washing machine %s (%s) is powered off",
+                        device.get("nickname") or mask_value(device_id),
+                        model_type,
+                    )
+                    device_data[device_id] = {
+                        **device,
+                        "status": {"0x50": WASHING_MACHINE_OFF_STATUS},
+                        "available": True,
+                        "powered_off": True,
+                    }
+                else:
+                    _LOGGER.warning(
+                        "Device %s reported JP powered-off/offline",
+                        mask_value(device_id),
+                    )
+                    device_data[device_id] = {
+                        **device,
+                        "status": {},
+                        "available": False,
+                    }
             except Exception as exc:
                 # One device's status fetch failed; keep others and mark this one
                 # unavailable rather than aborting the whole update.
@@ -440,6 +491,10 @@ class SmartApp:
             Door data for the device or None
         """
         return self._report_service.get_cached_door_data(device_gwid)
+
+    def get_device_wash_count_data(self, device_gwid: str) -> Optional[Dict[str, Any]]:
+        """Get monthly wash count report data for a washing machine."""
+        return self._report_service.get_cached_other_data(device_gwid)
     
     def get_device_by_id(self, device_id: str) -> Optional[Dict[str, Any]]:
         """

@@ -178,6 +178,7 @@
       "washing_machine_operation_status": {
         "name": "運轉情報",
         "state": {
+          "off": "關機",
           "not_displayed": "不顯示",
           "standby": "待機中",
           "running": "動作中",
@@ -278,6 +279,73 @@
           "normal": "標準",
           "more": "較多"
         }
+      },
+      "washing_machine_nanoe_remaining_time": {
+        "name": "nanoe 殘時間"
+      },
+      "washing_machine_jp_cycle_message": {
+        "name": "行程別訊息",
+        "state": {
+          "standard": "標準行程",
+          "heavy": "加強行程",
+          "delicate": "高級衣行程",
+          "soak": "浸泡行程",
+          "quick_wash": "快洗行程",
+          "tub_clean": "槽洗淨行程",
+          "large_items": "大件行程",
+          "night": "夜靜行程",
+          "warm_standard": "溫水去污標準行程",
+          "warm_heavy": "溫水去污加強行程",
+          "warm_deodorize": "中溫除臭行程",
+          "high_temp_antibacterial": "高溫抑菌行程",
+          "warm_soak": "溫泡洗行程",
+          "warm_tub_clean": "溫水槽洗淨行程"
+        }
+      },
+      "washing_machine_operation_mode": {
+        "name": "運轉模式",
+        "state": {
+          "wash": "洗衣",
+          "dry": "乾衣",
+          "wash_dry": "洗脫烘"
+        }
+      },
+      "washing_machine_jp_current_stage": {
+        "name": "目前階段",
+        "state": {
+          "prewash": "預洗",
+          "soak": "浸泡",
+          "washing": "洗衣",
+          "rinsing": "洗清",
+          "spinning": "脫水",
+          "cool_air_dry": "冷風乾燥",
+          "cooling": "冷卻",
+          "postpone_drying": "延後晾衣"
+        }
+      },
+      "washing_machine_detergent_base_dose": {
+        "name": "洗劑 1 基準量"
+      },
+      "washing_machine_softener_base_dose": {
+        "name": "柔軟劑基準量"
+      },
+      "washing_machine_detergent2_base_dose": {
+        "name": "洗劑 2 基準量"
+      },
+      "washing_machine_monthly_wash_count": {
+        "name": "當月洗衣次數"
+      },
+      "washing_machine_register_01": {
+        "name": "暫存器 0x01"
+      },
+      "washing_machine_register_20": {
+        "name": "暫存器 0x20"
+      },
+      "washing_machine_register_49": {
+        "name": "暫存器 0x49"
+      },
+      "washing_machine_register_4c": {
+        "name": "暫存器 0x4C"
       }
     },
     "binary_sensor": {
@@ -344,6 +412,13 @@
       },
       "washing_machine_softener_low": {
         "name": "柔軟劑",
+        "state": {
+          "on": "不足",
+          "off": "無警示"
+        }
+      },
+      "washing_machine_detergent2_low": {
+        "name": "洗劑 2",
         "state": {
           "on": "不足",
           "off": "無警示"
