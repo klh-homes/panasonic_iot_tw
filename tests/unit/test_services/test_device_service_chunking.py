@@ -52,6 +52,14 @@ class TestJPErrorClassification:
             await client.request("POST", "https://example.invalid/api", apply_delay=False)
         assert isinstance(exc_info.value, PanasonicDeviceOffline)
 
+    async def test_jp_gateway_timeout_504_raises_offline_not_powered_off_or_login(self):
+        client = ApiClient(
+            _Fake417Session({"State": "fail", "StateMsg": "504:DeviceJPInfo:aStatusCode"})
+        )
+        with pytest.raises(PanasonicDeviceOffline) as exc_info:
+            await client.request("POST", "https://example.invalid/api", apply_delay=False)
+        assert not isinstance(exc_info.value, PanasonicDevicePoweredOff)
+
     async def test_jp_cmd_trans_result_raises_api_error_not_login_failure(self):
         client = ApiClient(
             _Fake417Session(

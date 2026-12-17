@@ -66,7 +66,7 @@ class WashingMachineDevice(BaseDevice):
     # JP-bridged washer (e.g. NA-LX128B) specific registers verified live
     # against the appliance on 2026-12-16.
     JP_WASHING_REMAINING_TIME_COMMAND = "0x41"
-    JP_NANOE_REMAINING_TIME_COMMAND = "0x4F"
+    JP_STAGE_REMAINING_TIME_COMMAND = "0x4F"
     JP_STAGE_COMMAND = "0x54"
     JP_SCHEDULE_REMAINING_TIME_COMMAND = "0x58"
     JP_DRYING_TIME_COMMAND = "0x49"
@@ -380,16 +380,16 @@ class WashingMachineDevice(BaseDevice):
             ),
             self._create_sensor(
                 coordinator,
-                command_type=self.JP_NANOE_REMAINING_TIME_COMMAND,
-                name="nanoe殘時間",
-                sensor_key="nanoe_remaining_time",
+                command_type=self.JP_STAGE_REMAINING_TIME_COMMAND,
+                name="目前階段剩餘時間",
+                sensor_key="stage_remaining_time",
                 device_class=SensorDeviceClass.DURATION,
                 unit=UnitOfTime.MINUTES,
                 value_processor=value_processors.jp_remaining_minutes,
                 extra_state_processor=value_processors.create_jp_time_formatter("minutes"),
                 gate_command=self.OPERATION_STATUS_COMMAND,
                 gate_allowed=self.REMAINING_TIME_STATUSES,
-                translation_key="washing_machine_nanoe_remaining_time"
+                translation_key="washing_machine_stage_remaining_time"
             ),
             self._create_sensor(
                 coordinator,

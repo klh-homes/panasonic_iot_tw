@@ -83,7 +83,7 @@ class TestLX128BStandbySnapshot:
         # 15555 (0xFF hours + 0xFF min) and -1683.3 must resolve to None (unknown).
         assert sensors["washing_remaining_time"].native_value is None
         assert sensors["washing_remaining_time"].extra_state_attributes is None
-        assert sensors["nanoe_remaining_time"].native_value is None
+        assert sensors["stage_remaining_time"].native_value is None
         assert sensors["schedule_remaining_time"].native_value is None
         assert sensors["current_stage"].native_value is None
 
@@ -134,9 +134,9 @@ class TestLX128BRunningAndReserved:
             "0x50": "2",   # running
             "0x55": "18",  # warm_standard (differs from Taiwan models where 18=custom)
             "0x73": "3",   # wash_dry
-            "0x54": "6",   # cool_air_dry
+            "0x54": "6",   # drying
             "0x41": "75",  # 1h 15m remaining
-            "0x4F": "15",  # 15m nanoe
+            "0x4F": "15",  # 15m current stage remaining
         }
         device, coordinator = _make_device(status)
         sensors = _entities_by_key(device.get_sensor_entities(coordinator))
@@ -144,14 +144,14 @@ class TestLX128BRunningAndReserved:
         assert sensors["operation_status"].native_value == "running"
         assert sensors["cycle_message"].native_value == "warm_standard"
         assert sensors["operation_mode"].native_value == "wash_dry"
-        assert sensors["current_stage"].native_value == "cool_air_dry"
+        assert sensors["current_stage"].native_value == "drying"
         assert sensors["washing_remaining_time"].native_value == 75
         assert sensors["washing_remaining_time"].native_unit_of_measurement == UnitOfTime.MINUTES
         assert sensors["washing_remaining_time"].device_class == SensorDeviceClass.DURATION
         assert sensors["washing_remaining_time"].extra_state_attributes == {
             "formatted_time": "1小時15分鐘"
         }
-        assert sensors["nanoe_remaining_time"].native_value == 15
+        assert sensors["stage_remaining_time"].native_value == 15
 
     def test_reserved_schedule_remaining_time_is_gated(self):
         status = {

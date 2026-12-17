@@ -280,8 +280,8 @@
           "more": "More"
         }
       },
-      "washing_machine_nanoe_remaining_time": {
-        "name": "nanoe Remaining Time"
+      "washing_machine_stage_remaining_time": {
+        "name": "Current Stage Remaining Time"
       },
       "washing_machine_jp_cycle_message": {
         "name": "Cycle Message",
@@ -318,7 +318,7 @@
           "washing": "Washing",
           "rinsing": "Rinsing",
           "spinning": "Spinning",
-          "cool_air_dry": "Cool Air Dry",
+          "drying": "Drying",
           "cooling": "Cooling",
           "postpone_drying": "Postpone Drying"
         }
