@@ -61,6 +61,7 @@ API_ENDPOINTS = {
     
     # === Appliance-Specific Features ===
     "wm_get_washing_history": f"{BASE_URL}/WMGetWashingHistory",
+    "wm_set_commands": f"{BASE_URL}/WMSetCommands",
     "deh_user_setting": f"{BASE_URL}/DehUserSetting",
     "ref_user_setting": f"{BASE_URL}/RefUserSetting",
     "ref_get_food_ingredients": f"{BASE_URL}/RefGetFoodIngredients",

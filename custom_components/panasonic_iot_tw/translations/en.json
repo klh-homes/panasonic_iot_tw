@@ -305,8 +305,8 @@
       "washing_machine_operation_mode": {
         "name": "Operation Mode",
         "state": {
-          "wash": "Wash",
-          "dry": "Dry",
+          "wash": "Wash Only",
+          "dry": "Dry Only",
           "wash_dry": "Wash & Dry"
         }
       },
@@ -566,6 +566,12 @@
     "button": {
       "dehumidifier_reset_filter": {
         "name": "Reset Filter"
+      },
+      "washing_machine_start_wash": {
+        "name": "Start Wash Only"
+      },
+      "washing_machine_start_wash_dry": {
+        "name": "Start Wash & Dry"
       }
     },
     "climate": {
