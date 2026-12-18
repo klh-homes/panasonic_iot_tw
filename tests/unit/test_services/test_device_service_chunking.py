@@ -144,6 +144,39 @@ class TestDeviceServiceChunking:
 
         assert request_mock.await_count == 1
 
+    async def test_send_wm_commands_posts_with_device_id_header_and_checks_state(self):
+        request_mock = AsyncMock(return_value={"State": "success", "StateMsg": ""})
+        service = self._make_service(request_mock)
+        commands = [
+            {"CommandType": 85, "Value": "0"},
+            {"CommandType": 115, "Value": "1"},
+            {"CommandType": 114, "Value": "512"},
+            {"CommandType": 1, "Value": "1"},
+        ]
+
+        ok = await service.send_wm_commands(
+            {"Auth": "a", "GWID": "g", "NickName": "Washer"},
+            commands,
+        )
+
+        assert ok is True
+        kwargs = request_mock.await_args.kwargs
+        assert kwargs["method"] == "POST"
+        assert kwargs["endpoint"].endswith("/WMSetCommands")
+        assert kwargs["headers"]["deviceId"] == "1"
+        assert kwargs["data"] == {"Smart": "0", "Commands": commands}
+
+    async def test_send_wm_commands_returns_false_on_fail_state(self):
+        request_mock = AsyncMock(return_value={"State": "fail", "StateMsg": "rejected"})
+        service = self._make_service(request_mock)
+
+        ok = await service.send_wm_commands(
+            {"Auth": "a", "GWID": "g", "NickName": "Washer"},
+            [{"CommandType": 1, "Value": "1"}],
+        )
+
+        assert ok is False
+
 
 class TestSmartAppLX128BIntegration:
     """Verify SmartApp model-specific polling, powered-off state, and Other-only reports."""

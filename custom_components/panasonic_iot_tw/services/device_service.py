@@ -219,6 +219,69 @@ class DeviceService:
         except Exception as e:
             ErrorHandler.handle_api_error(e, "send device command", device_name)
             return False
+
+    async def send_wm_commands(
+        self,
+        device: Dict[str, Any],
+        commands: List[Dict[str, Any]],
+        *,
+        smart: str = "0",
+    ) -> bool:
+        """Send a batch washing-machine command payload via POST /api/WMSetCommands.
+
+        JP-bridged washers (e.g. NA-LX128B) reject single GET DeviceSetCommand
+        writes and require the full course/mode/dispenser/start bundle in one
+        WMSetCommands POST with the lowercase ``deviceId`` header.
+        """
+        device_id = device.get("Auth", "")
+        device_name = device.get("NickName", "unknown device")
+
+        _LOGGER.debug(
+            "Sending WMSetCommands to %s: smart=%s, commands=%s",
+            device_name,
+            smart,
+            commands,
+        )
+
+        try:
+            await self._token_manager.ensure_authenticated()
+
+            headers = self._token_manager.get_device_auth_headers(
+                device_id=device_id,
+                gwid=device.get("GWID"),
+            )
+            headers["deviceId"] = "1"
+
+            payload = {
+                "Smart": smart,
+                "Commands": commands,
+            }
+
+            response = await self._api_client.request(
+                method="POST",
+                endpoint=API_ENDPOINTS["wm_set_commands"],
+                headers=headers,
+                data=payload,
+            )
+
+            state = str(
+                response.get("State", response.get("status", ""))
+            ).lower()
+            if state == "success":
+                _LOGGER.debug("Device %s WMSetCommands sent successfully", device_name)
+                return True
+
+            _LOGGER.warning(
+                "Device %s WMSetCommands failed (state=%s, msg=%s)",
+                device_name,
+                state,
+                response.get("StateMsg", ""),
+            )
+            return False
+
+        except Exception as e:
+            ErrorHandler.handle_api_error(e, "send washing machine commands", device_name)
+            return False
     
     async def get_device_info(self, device: Dict[str, Any]) -> Dict[str, Any]:
         """

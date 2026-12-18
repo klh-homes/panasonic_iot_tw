@@ -38,6 +38,7 @@ class PanasonicButton(PanasonicEntity, ButtonEntity):
         command_value: Any = 1,
         command_processor: Optional[Callable[[Any], Any]] = None,
         press_action: Optional[Callable] = None,
+        availability_fn: Optional[Callable[[Any], bool]] = None,
         translation_key: Optional[str] = None,
         **kwargs
     ):
@@ -54,6 +55,7 @@ class PanasonicButton(PanasonicEntity, ButtonEntity):
             command_value: Value to send when button is pressed
             command_processor: Function to process command value
             press_action: Custom action function for button press
+            availability_fn: Optional callable(button_entity) -> bool gating availability
             translation_key: Translation key for entity name
             **kwargs: Additional attributes to set on entity
         """
@@ -66,6 +68,16 @@ class PanasonicButton(PanasonicEntity, ButtonEntity):
         self._command_value = command_value
         self._command_processor = command_processor or (lambda x: x)
         self._press_action = press_action
+        self._availability_fn = availability_fn
+
+    @property
+    def available(self) -> bool:
+        """Return whether the button entity is currently available."""
+        if not super().available:
+            return False
+        if self._availability_fn is not None:
+            return bool(self._availability_fn(self))
+        return True
     
     def get_device_status(self) -> Dict[str, Any]:
         """Get current device status."""

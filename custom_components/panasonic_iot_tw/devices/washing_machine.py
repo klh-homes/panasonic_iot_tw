@@ -3,6 +3,7 @@ import logging
 from typing import List, Optional
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import UnitOfTime, UnitOfVolume
@@ -76,10 +77,21 @@ class WashingMachineDevice(BaseDevice):
     JP_DETERGENT2_BASE_DOSE_COMMAND = "0x78"
 
     # Operation status (0x50) values for which a remaining time is meaningful
+    STANDBY_STATUS = 1
     RUNNING_STATUS = 2
     REMAINING_TIME_STATUSES = {1, 2, 3, 4}     # standby / running / reserved
     RESERVED_STATUSES = {3, 4}                 # reservation pending
     FINISHED_STATUS = 5                        # programme complete
+
+    # JP WMSetCommands batch write command IDs (verified live on NA-LX128B).
+    JP_WM_CMD_START = 1       # 0x01: "1" = start operation immediately
+    JP_WM_CMD_CYCLE = 85      # 0x55: "0" = standard course
+    JP_WM_CMD_DISPENSER = 114 # 0x72: auto-dispenser setting (e.g. "512")
+    JP_WM_CMD_MODE = 115      # 0x73: "1" = wash, "2" = dry, "3" = wash_dry
+    JP_WM_DEFAULT_CYCLE = "0"
+    JP_WM_DEFAULT_DISPENSER = "512"
+    JP_WM_MODE_WASH = "1"
+    JP_WM_MODE_WASH_DRY = "3"
 
     @property
     def _is_jp_washer(self) -> bool:
@@ -647,6 +659,106 @@ class WashingMachineDevice(BaseDevice):
                 value_processor=value_processors.process_remote_control,
                 entity_category=EntityCategory.DIAGNOSTIC,
                 translation_key="washing_machine_remote_control_allowed"
+            ),
+        ]
+
+    @staticmethod
+    def _jp_optional_int(raw) -> Optional[int]:
+        """Parse a JP register value as int, returning None on missing/sentinel data."""
+        if raw is None:
+            return None
+        try:
+            return value_processors.jp_safe_int(raw)
+        except (ValueError, TypeError):
+            return None
+
+    @classmethod
+    def _jp_can_remote_start(cls, button_entity) -> bool:
+        """Return True only while the JP washer is in standby with remote control enabled."""
+        current_device = button_entity._current_device
+        if current_device.get("powered_off", False):
+            return False
+        status = button_entity.get_device_status()
+        op_status = cls._jp_optional_int(status.get(cls.OPERATION_STATUS_COMMAND))
+        remote_val = cls._jp_optional_int(status.get(cls.REMOTE_CONTROL_COMMAND))
+        return op_status == cls.STANDBY_STATUS and remote_val == 1
+
+    def _build_jp_start_action(self, mode_value: str):
+        """Build a press action that starts a standard cycle via POST /api/WMSetCommands."""
+        async def _start_action(button_entity) -> None:
+            if not self._jp_can_remote_start(button_entity):
+                raise HomeAssistantError(
+                    "Cannot remote start: washer must be in standby with remote control enabled"
+                )
+
+            smart_app = button_entity.get_smart_app()
+            if smart_app is None:
+                raise HomeAssistantError(
+                    f"Cannot run action for {button_entity._attr_unique_id}: "
+                    "device connection is not available"
+                )
+
+            status = button_entity.get_device_status()
+            dispenser_int = self._jp_optional_int(
+                status.get(self.DISPENSER_SETTING_COMMAND)
+            )
+            dispenser_value = (
+                str(dispenser_int)
+                if dispenser_int is not None
+                else self.JP_WM_DEFAULT_DISPENSER
+            )
+
+            commands = [
+                {"CommandType": self.JP_WM_CMD_CYCLE, "Value": self.JP_WM_DEFAULT_CYCLE},
+                {"CommandType": self.JP_WM_CMD_MODE, "Value": mode_value},
+                {"CommandType": self.JP_WM_CMD_DISPENSER, "Value": dispenser_value},
+                {"CommandType": self.JP_WM_CMD_START, "Value": "1"},
+            ]
+
+            try:
+                success = await smart_app.set_wm_commands(
+                    button_entity._device_key,
+                    commands,
+                )
+            except Exception as err:
+                raise HomeAssistantError(
+                    f"Failed to start washing machine ({button_entity._attr_unique_id}): {err}"
+                ) from err
+
+            if not success:
+                raise HomeAssistantError(
+                    f"Remote start command for {button_entity._attr_unique_id} "
+                    "was rejected by the washing machine"
+                )
+
+            await button_entity.coordinator.async_request_refresh()
+
+        return _start_action
+
+    def get_button_entities(self, coordinator) -> List:
+        """Return remote-start button entities for JP-bridged washers."""
+        if not self._is_jp_washer:
+            return []
+        return [
+            self._create_button(
+                coordinator,
+                command_type=self.OPERATION_MODE_COMMAND,
+                name="開始洗衣（純洗脫）",
+                button_key="start_wash",
+                icon="mdi:washing-machine",
+                press_action=self._build_jp_start_action(self.JP_WM_MODE_WASH),
+                availability_fn=self._jp_can_remote_start,
+                translation_key="washing_machine_start_wash",
+            ),
+            self._create_button(
+                coordinator,
+                command_type=self.OPERATION_MODE_COMMAND,
+                name="開始洗脫烘",
+                button_key="start_wash_dry",
+                icon="mdi:tumble-dryer",
+                press_action=self._build_jp_start_action(self.JP_WM_MODE_WASH_DRY),
+                availability_fn=self._jp_can_remote_start,
+                translation_key="washing_machine_start_wash_dry",
             ),
         ]
     

@@ -1,8 +1,10 @@
 """Unit tests for JP-bridged washing machine (NA-LX128B) support."""
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
+import pytest
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import UnitOfTime, UnitOfVolume
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.panasonic_iot_tw.const import (
     DEVICE_TYPE_WASHING_MACHINE,
@@ -28,12 +30,14 @@ def _make_device(status, *, available=True, powered_off=False, wash_count_report
             "device_type": DEVICE_TYPE_WASHING_MACHINE,
             "available": available,
             "powered_off": powered_off,
-            "status": status,
+            "status": dict(status),
         }
     }
     smart_app = Mock()
     smart_app.get_device_wash_count_data.return_value = wash_count_report
+    smart_app.set_wm_commands = AsyncMock(return_value=True)
     coordinator.smart_app = smart_app
+    coordinator.async_request_refresh = AsyncMock()
     device_data = coordinator.data[DEVICE_KEY]
     device = WashingMachineDevice(coordinator, DEVICE_KEY, device_data)
     return device, coordinator
@@ -199,3 +203,98 @@ class TestLX128BPoweredOff:
         for key in ("detergent_low", "detergent2_low", "softener_low", "remote_control_allowed"):
             assert binary_sensors[key].available is True
             assert binary_sensors[key].is_on is None
+
+
+class TestLX128BRemoteStartButtons:
+    """Verify JP WMSetCommands remote-start buttons and safety gating."""
+
+    def test_non_jp_washer_exposes_no_remote_start_buttons(self):
+        coordinator = Mock()
+        coordinator.last_update_success = True
+        device_data = {
+            "device_id": "tw-washer",
+            "nickname": "台製洗衣機",
+            "model": "NA-V170MDH",
+            "model_type": "MDH",
+            "device_type": DEVICE_TYPE_WASHING_MACHINE,
+            "available": True,
+            "status": {"0x50": "1", "0x74": "1"},
+        }
+        coordinator.data = {"tw-washer": device_data}
+        device = WashingMachineDevice(coordinator, "tw-washer", device_data)
+        assert device.get_button_entities(coordinator) == []
+
+    def test_button_availability_requires_standby_and_remote_control(self):
+        device, coordinator = _make_device(STANDBY_SNAPSHOT)
+        buttons = _entities_by_key(device.get_button_entities(coordinator))
+        assert set(buttons) == {"start_wash", "start_wash_dry"}
+
+        # Standby + remote_control_allowed=1 -> available.
+        assert buttons["start_wash"].available is True
+        assert buttons["start_wash_dry"].available is True
+
+        # Remote control disabled -> unavailable.
+        coordinator.data[DEVICE_KEY]["status"]["0x74"] = "0"
+        assert buttons["start_wash"].available is False
+        assert buttons["start_wash_dry"].available is False
+
+        # Running -> unavailable even if 0x74 is still 1.
+        coordinator.data[DEVICE_KEY]["status"]["0x74"] = "1"
+        coordinator.data[DEVICE_KEY]["status"]["0x50"] = "2"
+        assert buttons["start_wash"].available is False
+
+        # Powered off -> unavailable.
+        coordinator.data[DEVICE_KEY]["powered_off"] = True
+        coordinator.data[DEVICE_KEY]["status"]["0x50"] = WASHING_MACHINE_OFF_STATUS
+        assert buttons["start_wash"].available is False
+
+    async def test_start_wash_sends_exact_wm_set_commands_bundle(self):
+        device, coordinator = _make_device({**STANDBY_SNAPSHOT, "0x72": "514"})
+        buttons = _entities_by_key(device.get_button_entities(coordinator))
+
+        await buttons["start_wash"].async_press()
+
+        coordinator.smart_app.set_wm_commands.assert_awaited_once_with(
+            DEVICE_KEY,
+            [
+                {"CommandType": 85, "Value": "0"},
+                {"CommandType": 115, "Value": "1"},
+                {"CommandType": 114, "Value": "514"},
+                {"CommandType": 1, "Value": "1"},
+            ],
+        )
+        coordinator.async_request_refresh.assert_awaited_once()
+
+    async def test_start_wash_dry_sends_mode_3_and_falls_back_when_dispenser_sentinel(self):
+        device, coordinator = _make_device({**STANDBY_SNAPSHOT, "0x72": "-1683.3"})
+        buttons = _entities_by_key(device.get_button_entities(coordinator))
+
+        await buttons["start_wash_dry"].async_press()
+
+        coordinator.smart_app.set_wm_commands.assert_awaited_once_with(
+            DEVICE_KEY,
+            [
+                {"CommandType": 85, "Value": "0"},
+                {"CommandType": 115, "Value": "3"},
+                {"CommandType": 114, "Value": "512"},
+                {"CommandType": 1, "Value": "1"},
+            ],
+        )
+        coordinator.async_request_refresh.assert_awaited_once()
+
+    async def test_press_rejected_when_not_in_remote_standby(self):
+        device, coordinator = _make_device({**STANDBY_SNAPSHOT, "0x74": "0"})
+        buttons = _entities_by_key(device.get_button_entities(coordinator))
+
+        with pytest.raises(HomeAssistantError):
+            await buttons["start_wash"].async_press()
+        coordinator.smart_app.set_wm_commands.assert_not_awaited()
+
+    async def test_press_raises_when_cloud_rejects_command(self):
+        device, coordinator = _make_device(STANDBY_SNAPSHOT)
+        coordinator.smart_app.set_wm_commands.return_value = False
+        buttons = _entities_by_key(device.get_button_entities(coordinator))
+
+        with pytest.raises(HomeAssistantError):
+            await buttons["start_wash_dry"].async_press()
+        coordinator.async_request_refresh.assert_not_awaited()

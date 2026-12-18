@@ -566,6 +566,12 @@
     "button": {
       "dehumidifier_reset_filter": {
         "name": "Reset Filter"
+      },
+      "washing_machine_start_wash": {
+        "name": "Start Wash"
+      },
+      "washing_machine_start_wash_dry": {
+        "name": "Start Wash & Dry"
       }
     },
     "climate": {

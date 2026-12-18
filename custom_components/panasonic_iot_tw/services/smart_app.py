@@ -419,6 +419,41 @@ class SmartApp:
             _LOGGER.warning("Device %s command set failed", mask_value(device_id))
 
         return success
+
+    async def set_wm_commands(
+        self,
+        device_id: str,
+        commands: List[Dict[str, Any]],
+        *,
+        smart: str = "0",
+    ) -> bool:
+        """Send a batch washing-machine command payload via WMSetCommands."""
+        _LOGGER.debug(
+            "Setting device %s WMSetCommands: smart=%s, commands=%s",
+            mask_value(device_id),
+            smart,
+            commands,
+        )
+        self._operation_count += 1
+
+        device = self._devices_cache.get(device_id)
+        if device is None:
+            _LOGGER.error("Device %s does not exist", mask_value(device_id))
+            return False
+
+        raw_device = device.get("raw_data", {})
+        success = await self._device_service.send_wm_commands(
+            raw_device,
+            commands,
+            smart=smart,
+        )
+
+        if success:
+            _LOGGER.debug("Device %s WMSetCommands set successfully", mask_value(device_id))
+        else:
+            _LOGGER.warning("Device %s WMSetCommands set failed", mask_value(device_id))
+
+        return success
     
     async def get_special_sensor_data(self, device_list: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Dict[str, Any]]:
         """
